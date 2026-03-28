@@ -235,27 +235,29 @@ class ModulatingThermostatCoordinator(DataUpdateCoordinator[ControllerState]):
             diagnostics.demand = output
 
             weight_factor = zone.weight * actuator_ratio
+            effective_demand = output * actuator_ratio
             diagnostics.weight_factor = weight_factor
             if not zone.actuator_entity:
                 diagnostics.actuator_ratio = actuator_ratio
             diagnostics.actuator_target = actuator_target
 
             self._logger.debug(
-                "Zone %s: temp=%s target=%s error=%.3f demand=%.3f weight=%.3f actuator=%.3f",
+                "Zone %s: temp=%s target=%s error=%.3f demand=%.3f effective=%.3f weight=%.3f actuator=%.3f",
                 zone.zone_id,
                 current_temp,
                 target_temp,
                 error,
                 output,
+                effective_demand,
                 zone.weight,
                 actuator_ratio,
             )
 
             total_weight += zone.weight
-            weighted_demand_sum += zone.weight * output
+            weighted_demand_sum += zone.weight * effective_demand
             max_zone_weight = max(max_zone_weight, zone.weight)
             if max_zone_weight > 0:
-                peak_candidate = output * (zone.weight / max_zone_weight)
+                peak_candidate = effective_demand * (zone.weight / max_zone_weight)
             else:
                 peak_candidate = 0.0
             peak_demand = max(peak_demand, peak_candidate)
@@ -308,9 +310,10 @@ class ModulatingThermostatCoordinator(DataUpdateCoordinator[ControllerState]):
             target_flow = active_floor + (weather_limited - active_floor) * combined_demand
             headroom = self._config.output_max - weather_limited
             if headroom > 0:
-                # Allow full-demand zones to climb beyond the weather curve without
-                # permanently abandoning compensation for milder conditions.
-                target_flow += headroom * combined_demand
+                # Only spend a meaningful amount of headroom once demand is already
+                # high; otherwise moderate demand jumps toward output_max too early
+                # and the loop hunts instead of settling.
+                target_flow += headroom * (combined_demand * combined_demand)
             target_flow = _clamp(
                 target_flow,
                 self._config.output_min,

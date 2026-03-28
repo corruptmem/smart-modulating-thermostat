@@ -493,6 +493,46 @@ async def test_actuator_ratio_reflected_in_diagnostics():
     assert diagnostics.weight_factor is not None
     assert_close(diagnostics.actuator_ratio, 0.5, abs_tol=1e-3)
     assert_close(diagnostics.weight_factor, 0.5, abs_tol=1e-3)
+    assert_close(result.combined_demand, 0.5, abs_tol=1e-3)
+    assert_close(result.target_flow_c, 45.15, abs_tol=1e-2)
+
+
+@pytest.mark.asyncio
+async def test_moderate_demand_stays_below_weather_curve_until_needed():
+    entry: dict[str, Any] = {
+        "name": "Boiler",
+        "outdoor_entity": "sensor.outdoor",
+        "default_aggressiveness": 50,
+        "output_min": 25.0,
+        "output_max": 75.0,
+        "active_min_flow": 30.0,
+        "update_interval": 30,
+        "weather_reference_temperature": 21.0,
+        "weather_slope_eco": 1.2,
+        "weather_slope_boost": 2.0,
+        "weather_offset": 20.0,
+        "zones": [
+            {
+                "name": "Living",
+                "zone_id": "living",
+                "weight": 1.0,
+                "temperature_entity": "sensor.living_temp",
+                "setpoint_entity": "input_number.living_setpoint",
+                "deadband": 0.1,
+            }
+        ],
+    }
+
+    states: dict[str, State] = {
+        "sensor.living_temp": State("sensor.living_temp", "20.5"),
+        "input_number.living_setpoint": State("input_number.living_setpoint", "21.0"),
+        "sensor.outdoor": State("sensor.outdoor", "5.0"),
+    }
+
+    _, result = await run_controller(entry, states)
+
+    assert result.combined_demand < 0.5
+    assert result.target_flow_c < result.weather_target_c
 
 
 @pytest.mark.asyncio
